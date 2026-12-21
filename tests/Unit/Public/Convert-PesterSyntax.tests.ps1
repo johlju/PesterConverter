@@ -1,27 +1,6 @@
 [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
 param ()
 
-BeforeAll {
-    $script:dscModuleName = 'PesterConverter'
-
-    Import-Module -Name $script:dscModuleName -Force
-
-    $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
-}
-
-AfterAll {
-    $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
-    $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
-    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
-
-    # Unload the module being tested so that it doesn't impact any other tests.
-    Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
-}
-
 Describe 'Convert-PesterSyntax' {
     BeforeAll {
         InModuleScope -ScriptBlock {
@@ -655,7 +634,7 @@ Describe 'Convert-PesterSyntax' {
                 $mockExpectedConvertedScript = {
                     Describe 'Should -Throw' {
                         It 'Should -Throw' {
-                            {
+                            $null = {
                                 throw
                             } | Should-Throw 'ExpectedMessage' -Because 'BecauseString'
                         }
@@ -671,7 +650,7 @@ Describe 'Convert-PesterSyntax' {
                 $mockExpectedConvertedScript = {
                     Describe 'Should -Throw' {
                         It 'Should -Throw' {
-                            {
+                            $null = {
                                 throw
                             } | Should-Throw -Because 'BecauseString' -ExceptionMessage 'ExpectedMessage'
                         }
@@ -687,7 +666,7 @@ Describe 'Convert-PesterSyntax' {
                 $mockExpectedConvertedScript = {
                     Describe 'Should -Throw' {
                         It 'Should -Throw' {
-                            {
+                            $null = {
                                 throw
                             } | Should-Throw 'ExpectedMessage' -Because 'BecauseString'
                         }
@@ -697,6 +676,226 @@ Describe 'Convert-PesterSyntax' {
                 $result = Convert-PesterSyntax -Path $mockScriptFilePath -UsePositionalParameters -PassThru
 
                 $result | Should-BeString -CaseSensitive -Expected $mockExpectedConvertedScript -TrimWhitespace
+            }
+        }
+
+        BeforeDiscovery {
+            $throwCases = @(
+                @{
+                    Scenario  = 'piped input'
+                    Assertion = { { throw 'sample' } | Should -Throw }
+                }
+                @{
+                    Scenario  = 'a standalone subexpression'
+                    Assertion = { $({ throw 'sample' } | Should -Throw) }
+                }
+                @{
+                    Scenario  = 'a standalone array expression'
+                    Assertion = { @({ throw 'sample' } | Should -Throw) }
+                }
+                @{
+                    Scenario  = 'a captured subexpression'
+                    Assertion = {
+                        $captured = $({ throw 'sample' } | Should -Throw)
+                        $captured.Exception.Message | Should -Be 'sample'
+                    }
+                }
+                @{
+                    Scenario  = 'a captured array expression'
+                    Assertion = {
+                        $captured = @({ throw 'sample' } | Should -Throw)
+                        $captured[0].Exception.Message | Should -Be 'sample'
+                    }
+                }
+                @{
+                    Scenario  = 'a direct assignment from a try block'
+                    Assertion = {
+                        $captured = try
+                        {
+                            { throw 'sample' } | Should -Throw
+                        }
+                        catch
+                        {
+                            throw
+                        }
+
+                        $captured.Exception.Message | Should -Be 'sample'
+                    }
+                }
+                @{
+                    Scenario  = 'an uncaptured conditional inside an assigned script block'
+                    Assertion = {
+                        $check = {
+                            if ($true)
+                            {
+                                { throw 'sample' } | Should -Throw
+                            }
+                        }
+
+                        & $check
+                    }
+                }
+                @{
+                    Scenario  = 'a multiline pipeline with an expected message'
+                    Assertion = {
+                        { throw 'sample' } |
+                            Should -Throw -ExpectedMessage 'sample'
+                    }
+                }
+                @{
+                    Scenario  = 'an explicit actual value'
+                    Assertion = { Should -Throw -ActualValue { throw 'sample' } }
+                }
+                @{
+                    Scenario  = 'a parenthesized pipeline inside a conditional block'
+                    Assertion = {
+                        if ($true)
+                        {
+                            ({ throw 'sample' } | Should -Throw)
+                        }
+                    }
+                }
+                @{
+                    Scenario  = 'an explicitly disabled pass-through switch'
+                    Assertion = { { throw 'sample' } | Should -Throw -PassThru:$false }
+                }
+                @{
+                    Scenario  = 'a parenthesized false switch value'
+                    Assertion = { { throw 'sample' } | Should -Throw -PassThru:($false) }
+                }
+                @{
+                    Scenario  = 'a captured error record used by a later assertion'
+                    Assertion = {
+                        $record = { throw 'sample' } | Should -Throw -PassThru
+                        $record.Exception.Message | Should -Be 'sample'
+                    }
+                }
+            )
+        }
+
+        Context 'When converting Should -Throw with <Scenario>' -ForEach $throwCases {
+            It 'Should pass without returning an error record in Pester 6' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                $mockScript = "Describe 'Should -Throw' { It 'Should check the exception' { $Assertion } }"
+                Set-Content -Path $mockScriptFilePath -Value $mockScript
+
+                Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -Force
+                $PesterPreference = New-PesterConfiguration
+                $result = Invoke-Pester -Path $mockScriptFilePath -Output None -PassThru
+
+                $result.Tests[0].Result | Should-Be -Expected 'Passed'
+                $result.Tests[0].StandardOutput.Count | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When converting Should -Throw with an uncaptured -PassThru assertion' {
+            It 'Should return one error record in Pester 6' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                Set-Content -Path $mockScriptFilePath -Value {
+                    Describe 'Should -Throw' {
+                        It 'Should return the error record' {
+                            { throw 'sample' } | Should -Throw -PassThru
+                        }
+                    }
+                }
+
+                Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -Force
+                $PesterPreference = New-PesterConfiguration
+                $result = Invoke-Pester -Path $mockScriptFilePath -Output None -PassThru
+
+                $result.Tests[0].Result | Should-Be -Expected 'Passed'
+                $result.Tests[0].StandardOutput.Count | Should-Be -Expected 1
+                $result.Tests[0].StandardOutput | Should-HaveType -Expected ([System.Management.Automation.ErrorRecord])
+            }
+        }
+
+        Context 'When converting Should -Throw with a mismatched exception message' {
+            It 'Should fail the converted test in Pester 6' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                Set-Content -Path $mockScriptFilePath -Value {
+                    Describe 'Should -Throw' {
+                        It 'Should check the exception message' {
+                            { throw 'sample' } | Should -Throw -ExpectedMessage 'different'
+                        }
+                    }
+                }
+
+                Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -Force
+                $PesterPreference = New-PesterConfiguration
+                $result = Invoke-Pester -Path $mockScriptFilePath -Output None -PassThru
+
+                $result.Tests[0].Result | Should-Be -Expected 'Failed'
+                $result.Tests[0].ErrorRecord[0].Exception.Message | Should-MatchString -Expected 'different'
+            }
+        }
+
+        Context 'When a standalone array contains other output beside Should -Throw' {
+            It 'Should assign only the assertion pipeline to null' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                $mockScript = {
+                    @(
+                        'keep'
+                        $action | Should -Throw
+                    )
+                }
+                $expected = {
+                    @(
+                        'keep'
+                        $null = $action | Should-Throw
+                    )
+                }
+
+                Set-Content -Path $mockScriptFilePath -Value $mockScript
+
+                $result = Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -PassThru
+
+                $result | Should-BeString -Expected $expected.ToString() -TrimWhitespace
+            }
+        }
+
+        Context 'When another command consumes the Should -Throw output' {
+            It 'Should keep the downstream pipeline intact' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                Set-Content -Path $mockScriptFilePath -Value '{ throw "sample" } | Should -Throw | Out-Null'
+
+                $result = Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -PassThru
+
+                $result | Should-BeString -Expected '{ throw "sample" } | Should-Throw | Out-Null' -TrimWhitespace
+            }
+        }
+
+        Context 'When a Should -Throw pipeline already has an assignment' {
+            It 'Should keep the existing null assignment exactly once' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                Set-Content -Path $mockScriptFilePath -Value '$null = { throw "sample" } | Should -Throw'
+
+                $result = Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -PassThru
+
+                $result | Should-BeString -Expected '$null = { throw "sample" } | Should-Throw' -TrimWhitespace
+            }
+        }
+
+        Context 'When the input to Should -Throw contains another assertion' {
+            It 'Should convert both assertions and discard the outer error record' {
+                $mockScriptFilePath = Join-Path -Path $TestDrive -ChildPath 'Throw.Tests.ps1'
+                $mockScript = {
+                    {
+                        1 | Should -Be 1
+                        throw 'sample'
+                    } | Should -Throw
+                }
+                $expected = {
+                    $null = {
+                        1 | Should-Be 1
+                        throw 'sample'
+                    } | Should-Throw
+                }
+
+                Set-Content -Path $mockScriptFilePath -Value $mockScript
+
+                $result = Convert-PesterSyntax -Path $mockScriptFilePath -Pester6 -PassThru
+
+                $result | Should-BeString -Expected $expected.ToString() -TrimWhitespace
             }
         }
 

@@ -1,27 +1,6 @@
 [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
 param ()
 
-BeforeAll {
-    $script:dscModuleName = 'PesterConverter'
-
-    Import-Module -Name $script:dscModuleName -Force
-
-    $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
-}
-
-AfterAll {
-    $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
-    $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
-    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
-
-    # Unload the module being tested so that it doesn't impact any other tests.
-    Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
-}
-
 Describe 'Convert-ShouldBeFalse' {
     Context 'When converting Pester 5 syntax to Pester 6 syntax' {
         BeforeAll {
@@ -106,7 +85,7 @@ Describe 'Convert-ShouldBeFalse' {
 
                     $result = Convert-ShouldBeFalse -CommandAst $mockCommandAstPester5
 
-                    $result | Should-BeString -CaseSensitive 'Should-BeFalse $true ''BecauseMockString'''
+                    $result | Should-BeString -CaseSensitive 'Should-BeFalse $true -Because ''BecauseMockString'''
                 }
             }
 
@@ -118,7 +97,7 @@ Describe 'Convert-ShouldBeFalse' {
 
                     $result = Convert-ShouldBeFalse -CommandAst $mockCommandAstPester5
 
-                    $result | Should-BeString -CaseSensitive 'Should-BeFalse $true ''BecauseMockString'''
+                    $result | Should-BeString -CaseSensitive 'Should-BeFalse $true -Because ''BecauseMockString'''
                 }
             }
 
@@ -178,7 +157,7 @@ Describe 'Convert-ShouldBeFalse' {
 
                     $result = Convert-ShouldBeFalse -CommandAst $mockCommandAstPester5
 
-                    $result | Should-BeString -CaseSensitive 'Should-BeFalse (Get-BooleanValue) ''BecauseMockString'''
+                    $result | Should-BeString -CaseSensitive 'Should-BeFalse (Get-BooleanValue) -Because ''BecauseMockString'''
                 }
             }
 
@@ -244,7 +223,7 @@ Describe 'Convert-ShouldBeFalse' {
 
                     $result = Convert-ShouldBeFalse -CommandAst $mockCommandAstPester5 -UsePositionalParameters
 
-                    $result | Should-BeString -CaseSensitive 'Should-BeFalse $true ''BecauseMockString'''
+                    $result | Should-BeString -CaseSensitive 'Should-BeFalse $true -Because ''BecauseMockString'''
                 }
             }
         }

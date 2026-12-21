@@ -5,9 +5,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added shared _Codex_ settings and coding instructions for contributors,
+  including dependency setup, _PowerShell_ error handling, and source
+  version rules for _Pester_ conversion fixtures.
+
 ### Changed
 
 - Bump action Stale to v11
+- Moved module setup and cleanup for all unit tests to
+  `tests/Unit/Pester.BeforeContainer.ps1`.
+
+### Fixed
+
+- `Convert-PesterSyntax` now discards the error record from standalone
+  foreground `Should -Throw` assertions without **-PassThru** in _Pester_ 6.
+  This includes assertions inside standalone `$()` and `@()` expressions.
+  The converter preserves captured output and command arguments.
+  Background pipelines still return the job object
+  ([issue #59](https://github.com/viscalyx/PesterConverter/issues/59)).
+  Converted `Should -Throw`, `Should -BeTrue`, `Should -BeFalse`, and
+  `Should -BeNullOrEmpty` assertions now use **-Because** by name, as
+  _Pester_ 6 requires.
+- Fixed integration checks that failed to install _Pester_ 5. All three
+  platforms now use _Pester_ 5.9.0 and _Pester_ 6 from the build artifact.
 
 ## [0.2.2] - 2026-07-06
 
